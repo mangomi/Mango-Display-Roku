@@ -616,11 +616,16 @@ async function capturePageInner(page, opts) {
     filmState,
     nativeScroll: wantsNativeScroll(opts.deviceId),
     nativeWeather: wantsNativeWeather(opts.deviceId),
+    /* the page being captured, and the network's view of an image URL
+     * (livePortal.imageLoad): the slideshow handler needs both to prove
+     * a single photo is in the still before leaving it there */
+    pageIdx,
+    imageLoad: typeof opts.imageLoad === "function" ? opts.imageLoad : null,
   };
   if (portalFrame) {
     for (const handler of nativeWidgets.handlers) {
       try {
-        let found = await handler.extract(portalFrame);
+        let found = await handler.extract(portalFrame, handlerCtx);
         found = found.filter((o) => o.page === undefined || o.page === pageIdx);
         if (found.length && handler.process) {
           // process may drop entries (e.g. non-animated GIFs) - only

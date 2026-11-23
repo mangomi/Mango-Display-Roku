@@ -3674,8 +3674,16 @@ const cellWeatherHandler = {
 // The portal resolves every source (Unsplash/Google Photos/iCloud/S3)
 // into $scope.imageWidgetList[n].images - a plain URL array. The overlay
 // just carries that list + interval; the Roku crossfades through it
-// natively. The currently-baked photo stays in the image as fallback.
-// Single-image widgets stay baked (no overlay needed).
+// natively.
+//
+// The one exception is a widget holding a SINGLE photo (one My Files
+// picture or one image URL): the portal paints that into the page and it
+// is part of the still, so a clock or countdown placed over it stays on
+// top, as the page stacks them. The portal decides which widgets those
+// are (mmPaintedSinglePhoto) and reports the photo's state on the layer;
+// this side only leaves the photo in the still once it has PROVED the
+// photo is there (photoIsInTheStill). Anything short of proof and the
+// device draws the photo, exactly as for a slideshow.
 /* How many photo URLs a slideshow or rotating background may carry to
  * the device. The portal itself caps nothing - it holds whatever the
  * backend or Unsplash returns - so this is the only limit, and a widget
@@ -3741,6 +3749,7 @@ function readSlideshowsInPage(opts) {
   if (!window.angular) return [];
   const roots = [document.querySelector("[ng-app]"), document.body, document.documentElement];
   let list = null;
+  let owner = null; /* the scope the list lives on (MainCtrl's) */
   if (appleOnly) {
     const ctl = document.querySelector('[ng-controller="MainCtrl"]');
     const sc = ctl ? window.angular.element(ctl).scope() : null;
@@ -3756,6 +3765,7 @@ function readSlideshowsInPage(opts) {
       if (!s || list) return;
       if (s.imageWidgetList) {
         list = s.imageWidgetList;
+        owner = s;
         return;
       }
       walk(s.$$childHead);
@@ -3826,6 +3836,12 @@ function readSlideshowsInPage(opts) {
           pending: d.isInitialCallHappened === false && (d.images || []).length === 0,
         };
       }
+      /* the portal's own word on whether this widget is a single photo
+       * it paints itself; a portal without the function says no */
+      let single = false;
+      try {
+        single = !appleOnly && !!owner && typeof owner.mmPaintedSinglePhoto === "function" && owner.mmPaintedSinglePhoto(d) === true;
+      } catch (e) {}
       (d.pagenumber || []).forEach((pg) => {
         const el = appleOnly ? null : document.getElementById("img_" + d.widgetId + "_" + pg + "_1");
         let rect = null;
@@ -3833,7 +3849,20 @@ function readSlideshowsInPage(opts) {
           const r = el.getBoundingClientRect();
           if (r.width >= 20 && r.height >= 20) rect = { x: r.x, y: r.y, w: r.width, h: r.height };
         }
+        /* what the portal reports about the photo on this layer:
+         * data-mm-photo = loading | loaded | failed, and the URL it is
+         * for (resolved here the way the browser resolves the request) */
+        let painted = null;
+        if (single && el) {
+          const raw = el.getAttribute("data-mm-photo-url");
+          let href = null;
+          try {
+            href = raw ? new URL(raw, location.href).href : null;
+          } catch (e) {}
+          painted = { state: el.getAttribute("data-mm-photo") || "none", url: href };
+        }
         out.push({
+          painted,
           type: "slideshow",
           widgetSettingId: d.widgetId,
           page: parseInt(pg, 10),
@@ -3911,23 +3940,140 @@ function slideshowDrawnInPage(cands) {
   });
 }
 
+/* Put a single-photo layer in its finished state and say whether the
+ * photo is really showing. Runs inside the page.
+ *
+ * Two things besides the download can leave the box empty or faint:
+ *   - an earlier capture, when this photo was still device-drawn, hid
+ *     the layer (opacity 0) - and nothing ever un-hides it;
+ *   - the portal brings a photo in with a three-second fade or slide,
+ *     and a shutter inside that window photographs it half-way.
+ * Nobody watches this page, so the entrance is skipped: the layer is
+ * held visible, opaque and in place. Then it is checked, not assumed:
+ * the layer must compute as visible and opaque, fill a real box, and
+ * carry this very URL as its background image, for two frames running. */
+function settleSinglePhotoInPage(arg) {
+  return new Promise((resolve) => {
+    const suffix = arg.id + "_" + arg.page;
+    const el = document.getElementById("img_" + suffix + "_1");
+    if (!el) return resolve("the layer is gone");
+    const hold = (node, visible) => {
+      node.style.setProperty("transition", "none", "important");
+      node.style.setProperty("animation", "none", "important");
+      node.style.setProperty("transform", "none", "important");
+      node.style.setProperty("opacity", visible ? "1" : "0", "important");
+      node.style.setProperty("visibility", visible ? "visible" : "hidden", "important");
+      node.setAttribute("data-mm-held", "1");
+    };
+    hold(el, true);
+    /* the second layer only exists for crossfades; it must not cover */
+    const other = document.getElementById("img_" + suffix + "_2");
+    if (other) hold(other, false);
+    /* the "image is loading" placeholder must not be photographed */
+    const note = document.getElementById("img_loading_" + suffix);
+    if (note) note.style.opacity = "0";
+    const abs = (v) => {
+      try {
+        return new URL(v, location.href).href;
+      } catch (e) {
+        return v || "";
+      }
+    };
+    const look = () => {
+      if (el.getAttribute("data-mm-photo") !== "loaded") return "the portal reports " + (el.getAttribute("data-mm-photo") || "nothing");
+      const cs = getComputedStyle(el);
+      if (cs.visibility !== "visible" || cs.display === "none") return "the layer is not visible";
+      if (parseFloat(cs.opacity) < 0.99) return "the layer is not opaque";
+      const m = (cs.backgroundImage || "").match(/url\(["']?([^"')]+)["']?\)/);
+      if (!m || abs(m[1]) !== arg.url) return "the layer shows a different picture";
+      const r = el.getBoundingClientRect();
+      if (r.width < 20 || r.height < 20) return "the layer has no box";
+      return null;
+    };
+    let good = 0;
+    let why = "";
+    const deadline = Date.now() + arg.capMs;
+    const frame = () => {
+      why = look();
+      good = why === null ? good + 1 : 0;
+      if (good >= 2) return resolve(null);
+      if (Date.now() > deadline) return resolve(why || "the layer did not settle");
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+/* Is this single photo provably in the picture about to be taken?
+ * Returns true, or the reason it is not (a string, for the log).
+ *
+ * Every test must pass - any doubt and the device draws the photo, which
+ * is what it does today, so the worst case is never an empty box:
+ *   1. the portal reports the photo loaded and decoded (its probe);
+ *   2. the network agrees: a request for this URL finished with pixels
+ *      and none is still in flight (waited for, briefly);
+ *   3. the layer itself is visible, opaque, in place and showing this
+ *      URL, two frames running (settleSinglePhotoInPage).
+ * By the time this runs the capture has already waited for the portal to
+ * settle, and the portal is not settled while a photo is loading. */
+const SINGLE_PHOTO_NET_WAIT_MS = 3000;
+const SINGLE_PHOTO_SETTLE_MS = 1500;
+async function photoIsInTheStill(frame, o, painted, ctx) {
+  if (painted.state !== "loaded") return "the portal reports " + painted.state;
+  if (!painted.url) return "no url on the layer";
+  if (typeof ctx.imageLoad !== "function") return "no network view";
+  let net = ctx.imageLoad(painted.url);
+  const deadline = Date.now() + SINGLE_PHOTO_NET_WAIT_MS;
+  while (net.inflight > 0 && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 100));
+    net = ctx.imageLoad(painted.url);
+  }
+  if (!net.seen) return "the photo was never requested";
+  if (net.inflight > 0) return "the photo is still downloading";
+  if (!net.ok) return "the photo's download did not succeed";
+  let why;
+  try {
+    why = await frame.evaluate(settleSinglePhotoInPage, {
+      id: o.widgetSettingId,
+      page: o.page,
+      url: painted.url,
+      capMs: SINGLE_PHOTO_SETTLE_MS,
+    });
+  } catch (e) {
+    why = "the page could not be asked (" + e.message + ")";
+  }
+  return why === null ? true : why;
+}
+
 const slideshowHandler = {
   type: "slideshow",
 
-  async extract(frame) {
+  async extract(frame, ctx) {
     /* the cap is a Node constant: it must be PASSED IN, not referenced
      * inside the page (2026-09-02: referencing it threw
      * "MAX_ROTATION_IMAGES is not defined" in the browser and killed
      * the whole handler) */
     const all = await frame.evaluate(readSlideshowsInPage, { maxImages: MAX_ROTATION_IMAGES });
     /* only what is drawn on a page becomes an overlay; `apple` is the
-     * painted worker's bookkeeping and never ships */
-    const raw = (all || [])
-      .filter((o) => o.rect)
-      .map((o) => {
-        const { apple, ...overlay } = o;
-        return overlay;
-      });
+     * painted worker's bookkeeping and `painted` this handler's - neither
+     * ships */
+    const raw = [];
+    for (const o of all || []) {
+      if (!o.rect) continue;
+      const { apple, painted, ...overlay } = o;
+      /* A single photo the portal painted stays in the still - but only
+       * on the page being captured, and only once it is proved to be
+       * there. Otherwise it is an overlay like any other photo. */
+      if (painted && ctx && typeof ctx.pageIdx === "number" && o.page === ctx.pageIdx) {
+        const verdict = await photoIsInTheStill(frame, o, painted, ctx);
+        if (verdict === true) {
+          console.log("slideshow: widget " + o.widgetSettingId + " single photo is in the still");
+          continue;
+        }
+        console.log("slideshow: widget " + o.widgetSettingId + " single photo left to the device (" + verdict + ")");
+      }
+      raw.push(overlay);
+    }
     /* One photo counts. BLOCKED_MEDIA stops the portal loading ANY
      * user photo, so a widget skipped here is not "left baked" - it is
      * left EMPTY on the TV. Single-image widgets used to fall through
@@ -3948,7 +4094,14 @@ const slideshowHandler = {
         const suffix = o.widgetSettingId + "_" + o.page;
         ["img_" + suffix + "_1", "img_" + suffix + "_2", "img_loading_" + suffix].forEach((id) => {
           const el = document.getElementById(id);
-          if (el) el.style.opacity = "0";
+          if (!el) return;
+          /* a layer once held in place for the still (settleSinglePhotoInPage)
+           * goes back to the portal's own styling, then out of sight */
+          if (el.hasAttribute("data-mm-held")) {
+            ["visibility", "transform", "transition", "animation"].forEach((p) => el.style.removeProperty(p));
+            el.removeAttribute("data-mm-held");
+          }
+          el.style.opacity = "0";
         });
       });
     }, overlays);

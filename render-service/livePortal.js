@@ -278,6 +278,68 @@ class LivePortal {
     this.devicePhotos = new Set();
     this.calendarPhotos = new Set();
     this.blockedPhotos = 0;
+    /* What the NETWORK says about each image URL: is a request for it
+     * still in flight, and did the last one that finished bring pixels?
+     * The capture asks this before it trusts a photo the portal painted
+     * into the still (nativeWidgets: slideshow handler) - the portal
+     * reports "loaded" from a probe image, and this is the independent
+     * check that the page's own request for the same URL is not still on
+     * its way. Keyed by the URL first asked for, so a redirect chain is
+     * one load. A blocked photo is answered 204 and never counts. */
+    this.imageLoads = new Map();
+    const loadOf = (req, create) => {
+      try {
+        if (req.resourceType() !== "image") return null;
+        let root = req;
+        for (let hop = root.redirectedFrom(); hop; hop = root.redirectedFrom()) root = hop;
+        const url = root.url();
+        if (!/^https?:/i.test(url)) return null;
+        let entry = this.imageLoads.get(url);
+        if (!entry && create) {
+          if (this.imageLoads.size >= 2000) this.imageLoads.delete(this.imageLoads.keys().next().value);
+          entry = { inflight: 0, ok: false };
+          this.imageLoads.set(url, entry);
+        }
+        return entry || null;
+      } catch (e) {
+        return null;
+      }
+    };
+    this.page.on("request", (req) => {
+      if (req.redirectedFrom()) return; /* a later hop of a load already counted */
+      const entry = loadOf(req, true);
+      if (entry) entry.inflight++;
+    });
+    this.page.on("requestfinished", async (req) => {
+      const entry = loadOf(req, false);
+      if (!entry) return;
+      let status = 0;
+      try {
+        const res = await req.response();
+        status = res ? res.status() : 0;
+      } catch (e) {}
+      if (status >= 300 && status < 400) return; /* the next hop finishes this load */
+      entry.ok = status >= 200 && status < 300 && status !== 204;
+      entry.inflight = Math.max(0, entry.inflight - 1);
+    });
+    this.page.on("requestfailed", (req) => {
+      const entry = loadOf(req, false);
+      if (!entry) return;
+      entry.ok = false;
+      entry.inflight = Math.max(0, entry.inflight - 1);
+    });
+    /* portalPaintsPhoto asks the PAGE, from inside a route. While the
+     * document is still being parsed that can deadlock the navigation
+     * (the parser waits for the request the route is holding), and no
+     * widget photo is asked for that early anyway - so it only asks a
+     * document that has finished parsing. */
+    this.domParsed = false;
+    this.page.on("framenavigated", (frame) => {
+      if (frame === this.page.mainFrame()) this.domParsed = false;
+    });
+    this.page.on("domcontentloaded", () => {
+      this.domParsed = true;
+    });
     await this.page.exposeFunction("__mmPhotoSets", (drawn) => {
       this.devicePhotos = new Set(drawn || []);
     });
@@ -300,6 +362,13 @@ class LivePortal {
           (sc.imageWidgetList || []).forEach((d) => {
             const ws = d && d.widgetSetting;
             if (ws && ws.contentType === "pdf") return;
+            /* a widget holding ONE photo is painted by the portal into
+             * the still (portal: mmPaintedSinglePhoto) - its photo must
+             * load here. A portal without the function has no such
+             * widgets, and everything stays device-drawn. */
+            try {
+              if (typeof sc.mmPaintedSinglePhoto === "function" && sc.mmPaintedSinglePhoto(d) === true) return;
+            } catch (e) {}
             (d && d.images ? d.images : []).forEach((i) => {
               const v = typeof i === "string" ? i : i && (i.url || i.src || i.imageUrl);
               if (v) drawn.add(abs(v));
@@ -344,6 +413,12 @@ class LivePortal {
       const url = req.url();
       if (!this.devicePhotos.has(url)) return route.continue();
       if (this.calendarPhotos.has(url)) return route.continue();
+      /* The set is up to five seconds old. A widget that has just become
+       * a single photo is the portal's to paint, whatever the set still
+       * says - ask the page (the layer carries the URL before the
+       * request leaves). Not remembered: the widget can become a
+       * slideshow again. */
+      if (await this.portalPaintsPhoto(url)) return route.continue();
       /* the rare case: the same photo also sits on a calendar day, where it
        * is baked into the still. Ask the page - only for set members, and
        * only once the portal is up (never during the initial navigation) */
@@ -406,6 +481,11 @@ class LivePortal {
        * picture in a cell should do. Everything else on the host keeps
        * the block: slideshows and backgrounds are drawn by the device. */
       const url = route.request().url();
+      /* One photo in an image widget is painted by the portal into the
+       * still, wherever it is hosted (My Files lives on this host) */
+      if (route.request().resourceType() === "image" && (await this.portalPaintsPhoto(url))) {
+        return route.continue();
+      }
       if (/myimages\.mangodisplay\.com/.test(url)) {
         let inCalendar = false;
         try {
@@ -485,6 +565,42 @@ class LivePortal {
     }
     /* the deployed index.html does not load paintedMode.js yet */
     await this.page.addInitScript({ path: path.join(PREVIEW_DIR, PREVIEW_FILES[0].file) });
+  }
+
+  /* Is this URL a photo the PORTAL paints into the still - the single
+   * photo of an image widget (portal: mmPaintedSinglePhoto)? The portal
+   * marks the layer with data-mm-photo-url before it asks for the photo,
+   * so the answer is there by the time the request reaches a route. */
+  async portalPaintsPhoto(url) {
+    if (!this.domParsed) return false;
+    try {
+      return await this.page.evaluate((u) => {
+        const abs = (v) => {
+          try {
+            return new URL(v, location.href).href;
+          } catch (e) {
+            return v || "";
+          }
+        };
+        for (const el of document.querySelectorAll("[data-mm-photo-url]")) {
+          if (abs(el.getAttribute("data-mm-photo-url")) === u) return true;
+        }
+        return false;
+      }, url);
+    } catch (e) {
+      return false; /* page mid-navigation: block, as before */
+    }
+  }
+
+  /* The network's view of one image URL (see imageLoads). Asking keeps
+   * the entry fresh, so a photo checked at every capture is never the
+   * one dropped when the map is full. */
+  imageLoad(url) {
+    const entry = this.imageLoads && this.imageLoads.get(url);
+    if (!entry) return { seen: false, inflight: 0, ok: false };
+    this.imageLoads.delete(url);
+    this.imageLoads.set(url, entry);
+    return { seen: true, inflight: entry.inflight, ok: entry.ok };
   }
 
   /* Serve individual local files over the deployed portal's own. */

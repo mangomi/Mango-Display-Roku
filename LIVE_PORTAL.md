@@ -396,3 +396,31 @@ household's four Google Photos slideshows (655 photos) were preloaded
 by the portal, grew that display's Chromium to ~4.5 GB and crashed its
 renderer every half hour. Log line: `device-drawn photos blocked: N`.
 
+### The one photo that IS downloaded: an image widget's single photo (2026-11-23)
+
+People put one picture behind a clock or a countdown. Drawn by the
+device it sits on top of the still and covers them. So an image widget
+holding exactly ONE photo - one My Files picture or one image URL, no
+album source - is painted by the portal and stays in the still.
+
+- The PORTAL decides which widgets those are (`mmPaintedSinglePhoto`,
+  from the widget's settings) and marks the layer:
+  `data-mm-photo="loading|loaded|failed"`, `data-mm-photo-url`. Its
+  ready signal and `settled()` wait for a loading photo, and a photo that
+  arrives late is announced (`portal` / `image`).
+- `livePortal.js` lets that URL through both blocks (`portalPaintsPhoto`
+  asks the page for the mark) and keeps the network's view of every image
+  URL (`imageLoad`: in flight? did the last request bring pixels?).
+- The slideshow handler leaves the photo in the still only after
+  `photoIsInTheStill` has PROVED it: the portal reports loaded, the
+  network agrees and nothing is in flight, and the layer - held visible
+  and in place, because an earlier capture may have hidden it and the
+  portal fades photos in over 3 s - computes as visible, opaque and
+  showing that URL for two frames. Any doubt and the photo is an overlay
+  the device draws, as before; the box is never left empty.
+- Log lines: `slideshow: widget N single photo is in the still` /
+  `... left to the device (<reason>)`.
+
+A portal without `mmPaintedSinglePhoto` changes nothing: every photo
+stays device-drawn.
+

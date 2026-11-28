@@ -1066,6 +1066,8 @@ class PaintedWorker extends DisplayWorker {
       apiBase: this.env.apiBase,
       pageIndex: index,
       deferFilming: deferFilming === true,
+      /* did a photo the portal painted really arrive? (livePortal) */
+      imageLoad: (url) => this.portal.imageLoad(url),
     });
     if (manifest && manifest.filmPending) this.filmPages.add(index);
     return manifest;

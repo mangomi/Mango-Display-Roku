@@ -229,7 +229,8 @@ sub startPairing()
     ' nothing to do on this screen. With no saved code the channel has
     ' never been set up on this Roku, and only the channel can do that.
     if m.screensaver
-        m.headingLabel.text = "Mango Display"
+        ' no heading: the logo above already says Mango Display
+        m.headingLabel.text = ""
         if m.deviceCode = ""
             m.codeLabel.text = "Not set up yet"
             m.instructionsLabel.text = "Open the Mango Display app on this Roku to set up your display"
@@ -237,7 +238,18 @@ sub startPairing()
             return
         end if
         m.codeLabel.text = "Loading your display..."
-        m.instructionsLabel.text = "If this stays here, open the Mango Display app on this Roku to finish setup"
+        ' a normal start is on this screen for a few seconds: say what to
+        ' do only once it is plainly not coming up (Dave, 2026-11-30 - the
+        ' hint beside "Loading" read as an error)
+        m.instructionsLabel.text = ""
+        if m.setupHintTimer = invalid
+            m.setupHintTimer = CreateObject("roSGNode", "Timer")
+            m.setupHintTimer.duration = 30
+            m.setupHintTimer.repeat = false
+            m.setupHintTimer.observeField("fire", "onSetupHintTimer")
+        end if
+        m.setupHintTimer.control = "stop"
+        m.setupHintTimer.control = "start"
     end if
 
     m.task = CreateObject("roSGNode", "PairingTask")
@@ -247,6 +259,13 @@ sub startPairing()
     m.task.code = m.deviceCode
     m.task.observeField("result", "onPaired")
     m.task.control = "RUN"
+end sub
+
+' screensaver only: still on the loading screen 30 s after it came up
+sub onSetupHintTimer()
+    if m.screensaver <> true then return
+    if m.pairingGroup.visible <> true then return
+    m.instructionsLabel.text = "If this stays here, open the Mango Display app on this Roku to finish setup"
 end sub
 
 sub onPaired()
@@ -262,6 +281,9 @@ sub onPaired()
     m.headingLabel.text = "Connected"
     m.codeLabel.text = "Loading your display..."
     m.instructionsLabel.text = ""
+    ' the screensaver was never on a code screen: nothing "connected" from
+    ' the viewer's side, it is the same loading screen throughout
+    if m.screensaver = true then m.headingLabel.text = ""
     ' below the text, not over it (placeSpinner centres on the screen)
     m.interaction.busyAt = [m.sceneW / 2, m.sceneH * 0.78]
     startSpinner()

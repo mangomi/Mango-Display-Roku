@@ -4,7 +4,10 @@ The same display the channel shows, running as the Roku screensaver: it
 comes up by itself whenever the Roku has been idle, over the home screen
 or any app, and again after a power cut.
 
-**Status (2026-11-30): built and packaged, never run on a device.** See
+**Status (2026-11-30): previewed on one Roku (Express 3960, OS 16.0.4,
+sideloaded, test and production builds).** It showed the display the
+channel is paired to, pages rotating, with no setup of its own. Not yet
+run as the selected screensaver, not soaked, not submitted to Roku. See
 "Not yet verified" below before promising anything to users.
 
 ## It is the channel's code
@@ -30,7 +33,9 @@ place the shared code branches, and it does three things:
   saved (`roRegistrySection "mangodisplay"`, key `displayCode`) and never
   writes one. Roku shares the registry between apps packaged with the
   same developer ID, so both packages MUST be signed with the same key.
-  No code saved yet: it says to open the Mango Display app.
+  No code saved yet: it says to open the Mango Display app. With a code
+  it shows only "Loading your display..."; the hint to open the app
+  appears after 30 s on that screen, not before.
 - **No video.** The keep-alive player does not exist in this package, so
   night mode is the black backdrop instead of the black video.
 - **No registration.** `PairingTask.readOnly` looks the display up and
@@ -89,17 +94,38 @@ or `buildspec.yml` (OPS_RUNBOOK_DETAIL.md section 7.2), so a change here
 fleet. The screensaver talks to the same control endpoint as the
 channel and needs no service change.
 
-## Not yet verified (needs a real Roku)
+## Verified on a device (2026-11-30, sideloaded, Preview from Settings)
 
-1. The scene starts under `RunScreenSaver()` and reads the channel's
-   display code (dev-sideloaded apps share the device's dev registry;
-   the store packages share it only when signed with the same key).
+- Installs and compiles clean; the scene starts under `RunScreenSaver()`.
+- `roAppInfo.GetValue("screensaver_title")` is set in the screensaver, so
+  `m.screensaver` is true (the channel side - empty - is unchanged code
+  but has not been re-run on a device since this change).
+- It read the display code the store-installed channel uses (device
+  keyed with the channel's developer ID) and registered nothing: against
+  the test API, which does not know that code, it only polled.
+- Production build: first page within about 7 s of starting, both pages
+  rotating, slideshow running, `mem: normal` throughout a 2-minute run.
+
+## How to test
+
+Sideload like the channel. `launch/dev` does not start a screensaver;
+use the remote: Settings > Theme > Screensavers > the "(dev)" entry >
+Preview. The screensaver's console is port 8087 (8085 shows only the
+compile). `:8060/query/screensavers` lists it and `query/active-app`
+shows `<screensaver id="dev">` while it runs; dev screenshots
+(`plugin_inspect`) work while it runs.
+
+## Not yet verified
+
+1. Started by the idle timer as the SELECTED screensaver (only Preview
+   so far), over the Home screen and over other apps.
 2. It keeps running all day, and how Roku TVs' auto power-off behaves.
-3. Memory: whether a screensaver gets less than a channel for the page
-   images and sprite sheets.
-4. `roAppInfo.GetValue("screensaver_title")` returns the manifest value
-   in the screensaver and an empty string in the channel.
-5. Roku's Static Analysis and certification accept the package.
+3. Memory over hours, on displays heavier than the one tested.
+4. The store packages (channel + screensaver signed with the same key)
+   share the code the way the sideloaded build and the store channel do.
+5. The name in Roku's screensaver list: the sideloaded build is listed
+   with a blank name ("(dev)").
+6. Roku's Static Analysis and certification accept the package.
 
 A sideloaded build takes the device's single dev slot (it replaces a
 sideloaded channel build, not the store-installed channel).

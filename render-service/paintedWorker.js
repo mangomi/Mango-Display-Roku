@@ -596,6 +596,12 @@ class PaintedWorker extends DisplayWorker {
         const at = u.searchParams.get("lastexitat");
         this.log("app launch: previous session ended '" + lastExit + "'" + (at ? " at " + at : ""));
       }
+      /* The Roku screensaver is the channel's own scene in a second
+       * package, and looks the same once a page is up. It names itself
+       * on its launch poll so a display's log says which of the two the
+       * household is running; the channel sends nothing. */
+      const client = (u.searchParams.get("client") || "").replace(/[^\w-]/g, "").slice(0, 24);
+      if (client) this.log("app launch: client '" + client + "'");
       /* The app just started and is showing whatever it cached - old
        * layouts, old events - while a fresh portal boots and renders.
        * Raise the spinner NOW, before this very reply goes out, so the

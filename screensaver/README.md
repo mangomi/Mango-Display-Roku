@@ -105,7 +105,7 @@ channel and needs no service change.
   keyed with the channel's developer ID) and registered nothing: against
   the test API, which does not know that code, it only polled.
 - Production build: first page within about 7 s of starting, both pages
-  rotating, slideshow running, `mem: normal` throughout a 2-minute run.
+  rotating, slideshow running, `mem: normal` throughout a 13-minute run.
 
 ## How to test
 
@@ -118,8 +118,9 @@ shows `<screensaver id="dev">` while it runs; dev screenshots
 
 ## Not yet verified
 
-1. Started by the idle timer as the SELECTED screensaver (only Preview
-   so far), over the Home screen and over other apps.
+1. Started by the idle timer over another app (over the Home screen
+   it does: selected as the Roku's screensaver, 1-minute wait, it came
+   up by itself and loaded the display - Dave, 2026-11-30).
 2. It keeps running all day, and how Roku TVs' auto power-off behaves.
 3. Memory over hours, on displays heavier than the one tested.
 4. The store packages (channel + screensaver signed with the same key)

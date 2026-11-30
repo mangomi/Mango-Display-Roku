@@ -310,6 +310,8 @@ sub onPaired()
     ' next boot and rides the launch poll for the service to log next to
     ' the session's start/duration.
     m.versionTask.launchInfo = lastExitQuery()
+    ' so a display's service log says which of the two a household runs
+    if m.screensaver = true then m.versionTask.launchInfo = "&client=screensaver" + m.versionTask.launchInfo
     m.versionTask.observeField("version", "onVersionChange")
     m.versionTask.observeField("busy", "onBusyChange")
     m.versionTask.observeField("assetBase", "onAssetBase")

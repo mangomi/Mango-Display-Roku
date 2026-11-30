@@ -232,12 +232,14 @@ sub startPairing()
         ' no heading: the logo above already says Mango Display
         m.headingLabel.text = ""
         if m.deviceCode = ""
-            m.codeLabel.text = "Not set up yet"
+            m.codeLabel.text = "Screensaver not set up yet"
             m.instructionsLabel.text = "Open the Mango Display app on this Roku to set up your display"
             print "[Mango] screensaver: no display code saved by the channel"
             return
         end if
-        m.codeLabel.text = "Loading your display..."
+        ' the wording names the screensaver so a user (and support) can
+        ' tell it from the channel, which says "Loading your display..."
+        m.codeLabel.text = "Starting your Mango Display screensaver..."
         ' a normal start is on this screen for a few seconds: say what to
         ' do only once it is plainly not coming up (Dave, 2026-11-30 - the
         ' hint beside "Loading" read as an error)
@@ -265,7 +267,8 @@ end sub
 sub onSetupHintTimer()
     if m.screensaver <> true then return
     if m.pairingGroup.visible <> true then return
-    m.instructionsLabel.text = "If this stays here, open the Mango Display app on this Roku to finish setup"
+    ' fits every cause: setup never finished, display removed, no network
+    m.instructionsLabel.text = "Taking longer than usual. Open the Mango Display app on this Roku to check your display."
 end sub
 
 sub onPaired()
@@ -283,7 +286,10 @@ sub onPaired()
     m.instructionsLabel.text = ""
     ' the screensaver was never on a code screen: nothing "connected" from
     ' the viewer's side, it is the same loading screen throughout
-    if m.screensaver = true then m.headingLabel.text = ""
+    if m.screensaver = true
+        m.headingLabel.text = ""
+        m.codeLabel.text = "Starting your Mango Display screensaver..."
+    end if
     ' below the text, not over it (placeSpinner centres on the screen)
     m.interaction.busyAt = [m.sceneW / 2, m.sceneH * 0.78]
     startSpinner()

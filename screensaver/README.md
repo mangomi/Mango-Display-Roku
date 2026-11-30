@@ -34,8 +34,9 @@ place the shared code branches, and it does three things:
   writes one. Roku shares the registry between apps packaged with the
   same developer ID, so both packages MUST be signed with the same key.
   No code saved yet: it says to open the Mango Display app. With a code
-  it shows only "Loading your display..."; the hint to open the app
-  appears after 30 s on that screen, not before.
+  it shows only "Starting your Mango Display screensaver..." (the
+  channel says "Loading your display...", so the two can be told
+  apart); the hint to open the app appears after 30 s, not before.
 - **No video.** The keep-alive player does not exist in this package, so
   night mode is the black backdrop instead of the black video.
 - **No registration.** `PairingTask.readOnly` looks the display up and

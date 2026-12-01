@@ -6,8 +6,8 @@ or any app, and again after a power cut.
 
 **Status (2026-11-30): previewed on one Roku (Express 3960, OS 16.0.4,
 sideloaded, test and production builds).** It showed the display the
-channel is paired to, pages rotating, with no setup of its own. Not yet
-run as the selected screensaver, not soaked, not submitted to Roku. See
+channel is paired to, pages rotating, with no setup of its own, and ran
+22 hours as that Roku's selected screensaver. Not submitted to Roku. See
 "Not yet verified" below before promising anything to users.
 
 ## It is the channel's code
@@ -121,8 +121,12 @@ shows `<screensaver id="dev">` while it runs; dev screenshots
 1. Started by the idle timer over another app (over the Home screen
    it does: selected as the Roku's screensaver, 1-minute wait, it came
    up by itself and loaded the display - Dave, 2026-11-30).
-2. It keeps running all day, and how Roku TVs' auto power-off behaves.
-3. Memory over hours, on displays heavier than the one tested.
+2. How Roku TVs' auto power-off behaves. (On the Express it ran 22 h
+   in one session, 2026-11-30 to 12-01: one launch, a poll about every
+   49 s with no gap over 2 minutes, `mem=normal` on every poll - from
+   the production service log.)
+3. Memory over hours on displays heavier than the one tested (2 pages,
+   720p).
 4. The store packages (channel + screensaver signed with the same key)
    share the code the way the sideloaded build and the store channel do.
 5. The name in Roku's screensaver list: the sideloaded build is listed

@@ -41,7 +41,9 @@ sub runPairing()
                     ' the backend reports unknown devices with an error payload
                     ' ("Mirror not registered") - self-register once, retry on
                     ' failure next cycle
-                    if not registered
+                    if m.top.readOnly = true
+                        print "[Mango] not registered - read-only, waiting for the channel to set it up"
+                    else if not registered
                         print "[Mango] not registered ("; toS(json.error.message); "), calling saveMirror"
                         ' keys MUST be quoted: unquoted BrightScript AA keys
                         ' are lowercased, and the backend's JSON binding is

@@ -8,7 +8,8 @@
 #   1. builds the channel exactly as ../package.sh does (in a private
 #      copy, so the working tree and MangoDisplayRoku.zip are untouched);
 #   2. swaps in the three things a screensaver must have different:
-#      the manifest, the entry point, and no video;
+#      the manifest (with the channel's version number), the entry
+#      point, and no video;
 #   3. refuses to produce a package that breaks Roku's screensaver rules.
 #
 # So a change to components/, source/, images/ or fonts/ is picked up by
@@ -44,8 +45,17 @@ P="$STAGE/pkg"
 rm "$P/source/main.brs"
 cp "$HERE/source/main.brs" "$P/source/main.brs"
 
-# manifest: screensaver_title, no title, its own version
+# manifest: screensaver_title, no title. The version is the CHANNEL's,
+# copied here at build time, so a screensaver package always says which
+# channel build its code is (Dave, 2026-12-04). screensaver/manifest
+# must not carry a version of its own.
 cp "$HERE/manifest" "$P/manifest"
+grep -qE '^(major|minor|build)_version=' "$P/manifest" && fail "screensaver/manifest has a version line - the version comes from the channel's manifest"
+for key in major_version minor_version build_version; do
+  line=$(grep "^$key=." "$ROOT/manifest" || true)
+  [ "$(printf '%s\n' "$line" | grep -c .)" = "1" ] || fail "the channel's manifest must have exactly one $key line"
+  printf '%s\n' "$line" >> "$P/manifest"
+done
 
 # no video: the keep-alive player is one self-closing line in the scene.
 # Exactly one line may match - anything else means the channel changed

@@ -17,7 +17,7 @@ a screensaver to have different, plus the script that builds it:
 
 | File | What it is |
 |---|---|
-| `manifest` | `screensaver_title` instead of `title`, and its own version numbers |
+| `manifest` | `screensaver_title` instead of `title`; no version (the build copies the channel's) |
 | `source/main.brs` | `RunScreenSaver()` instead of the channel's `Main()` - no logic |
 | `package.sh` | builds the channel, swaps in the two files above, removes video, checks Roku's rules |
 
@@ -52,6 +52,13 @@ screensaver/package.sh prod     # production
 Output: `screensaver/MangoDisplayScreensaver.zip` (git-ignored). The
 build runs in a temporary copy; the working tree, `source/env.brs` and
 `MangoDisplayRoku.zip` are not touched.
+
+**Version.** The package carries the channel's version (`../manifest`),
+copied at build time: screensaver 1.0 build 6 is channel 1.0 build 6's
+code. To release a screensaver change, bump the channel's
+`build_version` as for a channel release - the Roku dashboard wants each
+upload higher than the last. Store listing name: "Mango Display
+Screensaver"; on the device's screensaver list it is "Mango Display".
 
 The script refuses to produce a package when:
 

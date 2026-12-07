@@ -19,7 +19,7 @@ a screensaver to have different, plus the script that builds it:
 |---|---|
 | `manifest` | `screensaver_title` instead of `title`; no version (the build copies the channel's) |
 | `source/main.brs` | `RunScreenSaver()` instead of the channel's `Main()` - no logic |
-| `package.sh` | builds the channel, swaps in the two files above, removes video, checks Roku's rules |
+| `package.sh` | builds the channel, swaps in the two files above, removes video and the remote-key handler, checks Roku's rules |
 
 Everything on screen comes from `../components`, `../source`,
 `../images` and `../fonts`, exactly as packaged for the channel. A change
@@ -69,6 +69,9 @@ The script refuses to produce a package when:
   left anywhere in the package;
 - `Main()` or `RunUserInterface()` is defined, or `RunScreenSaver()` is
   not defined exactly once;
+- `onKeyEvent()` is left anywhere (Roku's Static Analysis fails a
+  screensaver that has one; the build renames the channel's single
+  handler out of the way, since any key ends a screensaver anyway);
 - the manifest has a `title` or a splash screen, or no
   `screensaver_title`;
 - `ui_resolutions` or `rsg_version` differ from the channel's manifest;

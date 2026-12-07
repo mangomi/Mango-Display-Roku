@@ -9,7 +9,7 @@
 #      copy, so the working tree and MangoDisplayRoku.zip are untouched);
 #   2. swaps in the three things a screensaver must have different:
 #      the manifest (with the channel's version number), the entry
-#      point, and no video;
+#      point, no video, and no remote-key handler;
 #   3. refuses to produce a package that breaks Roku's screensaver rules.
 #
 # So a change to components/, source/, images/ or fonts/ is picked up by
@@ -68,6 +68,18 @@ grep '<Video ' "$SCENE" | grep -q '/>[[:space:]]*$' || fail "the idleKeepAlive <
 grep -v '<Video ' "$SCENE" > "$SCENE.tmp" && mv "$SCENE.tmp" "$SCENE"
 rm -rf "$P/media"
 
+# no remote handling: Roku prohibits onKeyEvent() in a screensaver (its
+# Static Analysis fails the package: "Your screensaver is using a
+# prohibited OnKeyEvent() method"). Any key press ends a screensaver
+# before the scene could see it, so the channel's one handler is renamed
+# out of Roku's way here; nothing calls it under the new name. Exactly
+# one definition may match - anything else needs a person to look at it.
+n=$(find "$P" -type f -name '*.brs' -print0 | xargs -0 grep -ihE '^[[:space:]]*function[[:space:]]+onKeyEvent[[:space:]]*\(' | wc -l | tr -d ' ')
+[ "$n" = "1" ] || fail "expected exactly 1 onKeyEvent() in the channel code, found $n"
+KEYS="$P/components/MainScene.brs"
+grep -qiE '^[[:space:]]*function[[:space:]]+onKeyEvent[[:space:]]*\(' "$KEYS" || fail "the channel's onKeyEvent() is no longer in components/MainScene.brs"
+perl -pi -e 's/^(\s*function\s+)onKeyEvent(\s*\()/${1}channelOnlyKeyEvent$2/i' "$KEYS"
+
 # a screensaver has no splash screen
 rm -f "$P"/images/splash_*.png
 
@@ -95,6 +107,11 @@ code() { find "$P" -type f \( -name '*.brs' -o -name '*.xml' \) -print0; }
 [ "$(code | xargs -0 grep -il 'sub[[:space:]]\{1,\}RunScreenSaver[[:space:]]*(' | wc -l | tr -d ' ')" = "1" ] || fail "expected exactly one RunScreenSaver()"
 if code | xargs -0 grep -inE '^[[:space:]]*(sub|function)[[:space:]]+(Main|RunUserInterface)[[:space:]]*\(' ; then
   fail "the package defines Main() or RunUserInterface() (prohibited in a screensaver)"
+fi
+
+# no remote handling
+if code | xargs -0 grep -inE 'onKeyEvent[[:space:]]*\(' ; then
+  fail "onKeyEvent() is defined or called (prohibited in a screensaver)"
 fi
 
 # no video, audio, purchases, deep links or component libraries

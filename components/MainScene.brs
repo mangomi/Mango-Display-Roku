@@ -13,8 +13,24 @@ sub init()
     m.spinnerPoster = m.top.findNode("spinnerPoster")
     m.spinnerWatchdog = m.top.findNode("spinnerWatchdog")
     m.spinnerWatchdog.observeField("fire", "onSpinnerWatchdog")
+    ' SCREENSAVER BUILD (screensaver/ - the same components, packaged with
+    ' a screensaver manifest and entry point by screensaver/package.sh).
+    ' The manifest is the one file that has to differ, so it is also what
+    ' tells the scene which of the two it is running as. A screensaver
+    ' may not play video or take remote input, and it never pairs: it
+    ' shows the display the channel on this Roku is paired to.
+    m.screensaver = false
+    appInfo = CreateObject("roAppInfo")
+    if appInfo <> invalid
+        ssTitle = appInfo.GetValue("screensaver_title")
+        if ssTitle <> invalid
+            if ssTitle <> "" then m.screensaver = true
+        end if
+    end if
+    if m.screensaver then print "[Mango] running as the screensaver"
+    ' absent in the screensaver package (its build removes the Video node)
     m.idleKeepAlive = m.top.findNode("idleKeepAlive")
-    m.idleKeepAlive.observeField("state", "onIdleKeepAliveState")
+    if m.idleKeepAlive <> invalid then m.idleKeepAlive.observeField("state", "onIdleKeepAliveState")
     m.spinAnim = invalid
     m.top.findNode("instructionsLabel").text = "Setup at " + m.env.setupHost + " using any browser"
 
@@ -163,6 +179,10 @@ function getOrCreateCode(forceNew as boolean) as string
     if sec.Exists("displayCode")
         return sec.Read("displayCode")
     end if
+    ' The screensaver only ever READS the code the channel saved (both
+    ' are packaged with the same developer ID, so they share this
+    ' registry). It never mints one: setup belongs to the channel.
+    if m.screensaver = true then return ""
     code = "RK"
     for i = 1 to 9
         code = code + Rnd(9).ToStr()
@@ -174,7 +194,7 @@ end function
 
 sub startPairing()
     ' an unclaimed TV on the pairing screen is allowed to idle out
-    m.idleKeepAlive.control = "stop"
+    if m.idleKeepAlive <> invalid then m.idleKeepAlive.control = "stop"
     m.refreshTimer.control = "stop"
     m.pageTimer.control = "stop"
     if m.versionTask <> invalid then m.versionTask.control = "STOP"
@@ -205,11 +225,50 @@ sub startPairing()
     m.instructionsLabel.text = "Setup at " + m.env.setupHost + " using any browser"
     stopSpinner()
 
+    ' The screensaver shows no code and no setup address - there is
+    ' nothing to do on this screen. With no saved code the channel has
+    ' never been set up on this Roku, and only the channel can do that.
+    if m.screensaver
+        ' no heading: the logo above already says Mango Display
+        m.headingLabel.text = ""
+        if m.deviceCode = ""
+            m.codeLabel.text = "Screensaver not set up yet"
+            m.instructionsLabel.text = "Open the Mango Display app on this Roku to set up your display"
+            print "[Mango] screensaver: no display code saved by the channel"
+            return
+        end if
+        ' the wording names the screensaver so a user (and support) can
+        ' tell it from the channel, which says "Loading your display..."
+        m.codeLabel.text = "Starting your Mango Display screensaver..."
+        ' a normal start is on this screen for a few seconds: say what to
+        ' do only once it is plainly not coming up (Dave, 2026-11-30 - the
+        ' hint beside "Loading" read as an error)
+        m.instructionsLabel.text = ""
+        if m.setupHintTimer = invalid
+            m.setupHintTimer = CreateObject("roSGNode", "Timer")
+            m.setupHintTimer.duration = 30
+            m.setupHintTimer.repeat = false
+            m.setupHintTimer.observeField("fire", "onSetupHintTimer")
+        end if
+        m.setupHintTimer.control = "stop"
+        m.setupHintTimer.control = "start"
+    end if
+
     m.task = CreateObject("roSGNode", "PairingTask")
     m.task.apiBase = m.env.apiBase
+    ' the screensaver looks the display up; it never registers one
+    m.task.readOnly = m.screensaver
     m.task.code = m.deviceCode
     m.task.observeField("result", "onPaired")
     m.task.control = "RUN"
+end sub
+
+' screensaver only: still on the loading screen 30 s after it came up
+sub onSetupHintTimer()
+    if m.screensaver <> true then return
+    if m.pairingGroup.visible <> true then return
+    ' fits every cause: setup never finished, display removed, no network
+    m.instructionsLabel.text = "Taking longer than usual. Open the Mango Display app on this Roku to check your display."
 end sub
 
 sub onPaired()
@@ -225,6 +284,12 @@ sub onPaired()
     m.headingLabel.text = "Connected"
     m.codeLabel.text = "Loading your display..."
     m.instructionsLabel.text = ""
+    ' the screensaver was never on a code screen: nothing "connected" from
+    ' the viewer's side, it is the same loading screen throughout
+    if m.screensaver = true
+        m.headingLabel.text = ""
+        m.codeLabel.text = "Starting your Mango Display screensaver..."
+    end if
     ' below the text, not over it (placeSpinner centres on the screen)
     m.interaction.busyAt = [m.sceneW / 2, m.sceneH * 0.78]
     startSpinner()
@@ -245,6 +310,8 @@ sub onPaired()
     ' next boot and rides the launch poll for the service to log next to
     ' the session's start/duration.
     m.versionTask.launchInfo = lastExitQuery()
+    ' so a display's service log says which of the two a household runs
+    if m.screensaver = true then m.versionTask.launchInfo = "&client=screensaver" + m.versionTask.launchInfo
     m.versionTask.observeField("version", "onVersionChange")
     m.versionTask.observeField("busy", "onBusyChange")
     m.versionTask.observeField("assetBase", "onAssetBase")
@@ -370,6 +437,16 @@ sub applyNight(on as boolean)
     m.night = on
     v = m.idleKeepAlive
     bg = m.top.findNode("bg")
+    ' Screensaver: no video plane to show. The black backdrop simply
+    ' stays up behind the transparent night page - a black picture.
+    if v = invalid
+        if on
+            print "[Mango] night mode on (black backdrop)"
+        else
+            print "[Mango] night mode off"
+        end if
+        return
+    end if
     if on
         v.width = m.sceneW
         v.height = m.sceneH
@@ -1116,6 +1193,9 @@ end sub
 ' stopped by startPairing. See MainScene.xml for why the node must stay
 ' the scene's FIRST child.
 sub keepAliveEnsureRunning()
+    ' the screensaver has no player: the OS runs it for as long as the
+    ' box is idle, and screensavers may not play video
+    if m.idleKeepAlive = invalid then return
     state = m.idleKeepAlive.state
     if state = "playing" or state = "buffering" then return
     clip = CreateObject("roSGNode", "ContentNode")
@@ -1127,6 +1207,7 @@ sub keepAliveEnsureRunning()
 end sub
 
 sub onIdleKeepAliveState()
+    if m.idleKeepAlive = invalid then return
     ' the console trail is the proof the mechanism runs - its first
     ' incarnation failed with no visible symptom at all
     print "[Mango] idle keep-alive: "; m.idleKeepAlive.state

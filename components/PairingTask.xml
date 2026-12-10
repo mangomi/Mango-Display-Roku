@@ -6,6 +6,9 @@
              not quietly pair against the wrong backend -->
         <field id="apiBase" type="string" value="" />
         <field id="code" type="string" />
+        <!-- the screensaver sets this: look the display up, never register
+             one (setup belongs to the channel) -->
+        <field id="readOnly" type="boolean" value="false" />
         <field id="result" type="assocarray" />
     </interface>
     <script type="text/brightscript" uri="pkg:/components/PairingTask.brs" />

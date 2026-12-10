@@ -1,0 +1,6 @@
+screensaver_title=Mango Display
+mm_icon_focus_fhd=pkg:/images/icon_fhd.png
+mm_icon_focus_hd=pkg:/images/icon_hd.png
+mm_icon_focus_sd=pkg:/images/icon_sd.png
+ui_resolutions=fhd,hd
+rsg_version=1.3

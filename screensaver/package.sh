@@ -57,6 +57,16 @@ for key in major_version minor_version build_version; do
   printf '%s\n' "$line" >> "$P/manifest"
 done
 
+# icons: the screensaver's own, on a WHITE background, so it can be told
+# from the channel's dark tile at a glance (Dave, 2026-12-09). Same file
+# names and sizes as the channel's, so the manifest lines stay shared.
+# The store poster is screensaver/images/icon_fhd.png too.
+for icon in icon_fhd.png icon_hd.png icon_sd.png; do
+  [ -f "$HERE/images/$icon" ] || fail "screensaver/images/$icon is missing"
+  [ -f "$P/images/$icon" ] || fail "the channel package has no images/$icon to replace"
+  cp "$HERE/images/$icon" "$P/images/$icon"
+done
+
 # no video: the keep-alive player is one self-closing line in the scene.
 # Exactly one line may match - anything else means the channel changed
 # and this step needs a person to look at it.

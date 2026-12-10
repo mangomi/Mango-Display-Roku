@@ -58,7 +58,19 @@ copied at build time: screensaver 1.0 build 6 is channel 1.0 build 6's
 code. To release a screensaver change, bump the channel's
 `build_version` as for a channel release - the Roku dashboard wants each
 upload higher than the last. Store listing name: "Mango Display
-Screensaver"; on the device's screensaver list it is "Mango Display".
+Screensaver" - also what a Roku shows in its screensaver list for the
+store install (checked 2026-12-06); a sideloaded copy is listed as
+"(dev)".
+
+**Icons.** The screensaver has its own, in `screensaver/images/`: the
+channel's logo on a WHITE background, so the two tiles can be told apart
+(Dave, 2026-12-09). The build puts them over the channel's dark icons;
+`icon_fhd.png` (540x405) is also the store poster. They are generated
+from `images/logo.png` and laid out like the channel's icons:
+
+```bash
+python3 -I screensaver/make_icons.py . screensaver/images
+```
 
 The script refuses to produce a package when:
 
